@@ -279,6 +279,11 @@ export async function createToken(ownerId, tokenData) {
   const accessType=tokenData.accessType;
   if (!['Resume Only','Portfolio Only','Full Access Resume & Portfolio'].includes(accessType)) throw new Error('Choose a valid shared output.');
   const expiresAt=new Date(tokenData.expiresAt);
+  const startsAt = new Date(tokenData.startsAt || Date.now());
+  if (!Number.isFinite(startsAt.getTime()) || startsAt >= expiresAt) throw new Error('Valid from must be earlier than valid to.');
+  const personnelName = String(tokenData.personnelName || '').trim();
+  const companyName = String(tokenData.companyName || '').trim();
+  if (personnelName.length > 200 || companyName.length > 200) throw new Error('Names must be 200 characters or fewer.');
   const maxViews=tokenData.maxViews || 0;
   if (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= Date.now() || !Number.isInteger(maxViews) || maxViews < 0 || maxViews > 100000) throw new Error('Invalid token expiration or view limit.');
   const id=crypto.randomUUID();
@@ -290,7 +295,7 @@ export async function createToken(ownerId, tokenData) {
     if (hasResume && resume?.draft?.status !== 'approved') unapproved.push('resume in Resume Builder');
     if (hasPortfolio && portfolio?.draft?.status !== 'approved') unapproved.push('portfolio in Web Portfolio');
     if (unapproved.length) throw new Error('Approve your '+unapproved.join(' and ')+' before creating this token. You can also choose an access type containing only an approved output.');
-    const record={ schemaVersion:2,token:id,tokenValue:id,ownerId,sharedResourceId:id,active:true,status:'Active',expiresAt:Timestamp.fromDate(expiresAt),createdAt:serverTimestamp(),updatedAt:serverTimestamp(),viewCount:0,maxViews,allowDownload:tokenData.allowDownload === true,accessType,hasResume,hasPortfolio,resumeUpdatedAt:resume?.updatedAt || null,portfolioUpdatedAt:portfolio?.updatedAt || null };
+    const record={ startsAt:Timestamp.fromDate(startsAt),personnelName,companyName,schemaVersion:2,token:id,tokenValue:id,ownerId,sharedResourceId:id,active:true,status:'Active',expiresAt:Timestamp.fromDate(expiresAt),createdAt:serverTimestamp(),updatedAt:serverTimestamp(),viewCount:0,maxViews,allowDownload:tokenData.allowDownload === true,accessType,hasResume,hasPortfolio,resumeUpdatedAt:resume?.updatedAt || null,portfolioUpdatedAt:portfolio?.updatedAt || null };
     const share={ schemaVersion:2,ownerId,token:id,sharedResume:resume ? filteredDraft(resume.draft) : null,sharedPortfolio:portfolio ? filteredDraft(portfolio.draft,portfolio.config) : null,sharedSources:portfolio?.approvedSharedSources || [] };
     transaction.set(doc(db,'tokens',id),record);
     transaction.set(doc(db,'tokenShares',id),share);
@@ -319,6 +324,15 @@ export async function getTokensByOwner(ownerId) {
 
     return bTime - aTime;
   });
+}
+
+export function subscribeTokensByOwner(ownerId, onData, onError) {
+  if (!isConfigured || !ownerId) return () => {};
+  return onSnapshot(query(collection(db, 'tokens'), where('ownerId', '==', ownerId)), snapshot => {
+    onData(snapshot.docs.map(item => ({id:item.id, ...item.data(), views:item.data().viewCount || 0,
+      shareLink:window.location.origin+'/access-token/'+item.id,
+    })).sort((a,b) => (b.createdAt?.toMillis?.() || 0)-(a.createdAt?.toMillis?.() || 0)));
+  }, onError);
 }
 
 export async function updateToken(tokenId, updateData) {
@@ -361,7 +375,7 @@ export async function deleteToken(tokenId) {
   batch.delete(ref);await batch.commit();return {success:true};
 }
 
-export async function findToken(tokenValue) {
+export async function findToken(tokenValue, viewer = {}) {
   if (!isSecureId(tokenValue) || !isConfigured) return null;
   try {
     return await runTransaction(db,async transaction=>{
@@ -373,6 +387,12 @@ export async function findToken(tokenValue) {
       const share=shareSnap.data();
       if(share.token !== tokenValue || share.ownerId !== token.ownerId) return null;
       transaction.update(tokenRef,{viewCount:token.viewCount+1,updatedAt:serverTimestamp()});
+      transaction.set(doc(db,'viewNotifications',tokenValue+'_'+(token.viewCount+1)), {
+        ownerId:token.ownerId, tokenId:tokenValue, viewNumber:token.viewCount+1,
+        personnelName:String(viewer.personnelName || '').trim().slice(0,200),
+        companyName:String(viewer.companyName || '').trim().slice(0,200),
+        accessType:token.accessType, createdAt:serverTimestamp(), read:false,
+      });
       // Do not return token owner metadata or any private source document.
       return {sharedResume:share.sharedResume,sharedPortfolio:share.sharedPortfolio,sharedSources:share.sharedSources || [],allowDownload:token.allowDownload};
     });
@@ -410,4 +430,14 @@ export async function unpublishPortfolio(ownerId) {
     batch.delete(doc(db, "publicPortfolios", source.publicSlug));
   }
   await batch.commit();
+}
+
+export function subscribeViewNotifications(ownerId, onData, onError) {
+  if (!isConfigured || !ownerId) return () => {};
+  return onSnapshot(query(collection(db,'viewNotifications'),where('ownerId','==',ownerId)), snapshot => {
+    onData(snapshot.docs.map(item => ({id:item.id,...item.data()})).sort((a,b) => (b.createdAt?.toMillis?.() || 0)-(a.createdAt?.toMillis?.() || 0)));
+  }, onError);
+}
+export async function markViewNotificationRead(id) {
+  await setDoc(doc(db,'viewNotifications',id),{read:true},{merge:true});
 }

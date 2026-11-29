@@ -13,6 +13,7 @@ import {
   getWebPortfolioDraft,
   createToken,
   getTokensByOwner,
+  subscribeTokensByOwner,
   revokeToken,
   deleteToken,
 } from "../services/firestoreService";
@@ -30,6 +31,7 @@ const defaultForm = {
   expiration: "7 Days",
   accessLimit: "Unlimited Views",
   allowDownload: false,
+  personnelName: "", companyName: "", startsAt: "", endsAt: "",
 };
 
 const toast = Swal.mixin({
@@ -81,6 +83,15 @@ export default function TokenManagement() {
 
     return () => unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    return subscribeTokensByOwner(userId, setTokens, () => setError('Unable to update live token view counts. Refresh to try again.'));
+  }, [userId]);
+
+  useEffect(() => {
+    setGeneratedToken(current => current ? tokens.find(token => token.id === current.id) || current : null);
+  }, [tokens]);
 
   const candidateName = profile?.fullName || "Unnamed Candidate";
   const candidateRole = profile?.targetRole || "Target ICT Role";
@@ -142,9 +153,11 @@ export default function TokenManagement() {
     });
 
     try {
-      const expiresAt = getExpirationDate(form.expiration);
+      const startsAt = form.startsAt ? new Date(form.startsAt) : new Date();
+      const expiresAt = form.endsAt ? new Date(form.endsAt) : getExpirationDate(form.expiration);
 
       const tokenData = {
+        startsAt, personnelName: form.personnelName, companyName: form.companyName,
         accessType: form.accessType,
         expiration: form.expiration,
         expiresAt,
@@ -370,6 +383,10 @@ Thank you.`
               direct reads before the limit is reached or copying shared content.
               Expiration and revocation block future access.
             </p>
+            <FormField label="Personnel name (optional)" name="personnelName" value={form.personnelName} maxLength={200} onChange={handleChange} />
+            <FormField label="Company name (optional)" name="companyName" value={form.companyName} maxLength={200} onChange={handleChange} />
+            <FormField label="Valid from" type="datetime-local" name="startsAt" value={form.startsAt} onChange={handleChange} />
+            <FormField label="Valid to (overrides expiration preset)" type="datetime-local" name="endsAt" value={form.endsAt} onChange={handleChange} />
             <FormField label="Candidate" as="select" value={candidateLabel}>
               <option value={candidateLabel}>{candidateLabel}</option>
             </FormField>
@@ -453,6 +470,9 @@ Thank you.`
               <div className="rounded-xl bg-green-50 p-4 text-sm text-green-700">
                 <b>Token ready.</b>
                 <p>You can copy the token or shareable link below.</p>
+                <p className="mt-2">Personnel: {generatedToken.personnelName || 'Not specified'} · Company: {generatedToken.companyName || 'Not specified'}</p>
+                <p>From: {generatedToken.startsAt ? formatFirestoreDate(generatedToken.startsAt) : 'Immediately'} · To: {formatFirestoreDate(generatedToken.expiresAt)}</p>
+                <p>Views: {generatedToken.views || 0} / {generatedToken.maxViews || 'Unlimited'}</p>
               </div>
 
               <div className="mt-5 grid gap-4">
@@ -551,7 +571,7 @@ Thank you.`
                 <th className="py-3">Candidate</th>
                 <th>Token</th>
                 <th>Access Type</th>
-                <th>Expires On</th>
+                <th>Recipient</th><th>Valid From</th><th>Expires On</th>
                 <th>Views</th>
                 <th>Status</th>
                 <th>Action</th>
@@ -571,11 +591,11 @@ Thank you.`
 
                   <td>{token.accessType}</td>
 
-                  <td>{formatFirestoreDate(token.expiresAt)}</td>
+                  <td>{token.personnelName || "—"}<br />{token.companyName || "—"}</td><td>{token.startsAt ? formatFirestoreDate(token.startsAt) : "Immediately"}</td><td>{formatFirestoreDate(token.expiresAt)}</td>
 
                   <td>
                     {token.views || 0}
-                    {token.maxViews ? ` / ${token.maxViews}` : ""}
+                    {token.maxViews ? ` / ${token.maxViews}` : " / Unlimited"}
                   </td>
 
                   <td>
@@ -650,7 +670,7 @@ function getMaxViews(accessLimit) {
 
   const number = Number(accessLimit.split(" ")[0]);
 
-  return Number.isNaN(number) ? null : number;
+  return accessLimit === "One Time" ? 1 : Number.isNaN(number) ? null : number;
 }
 
 function formatFirestoreDate(value) {
@@ -660,7 +680,7 @@ function formatFirestoreDate(value) {
 
   if (Number.isNaN(date.getTime())) return "Invalid date";
 
-  return date.toLocaleDateString();
+  return date.toLocaleString();
 }
 
 function getTokenStatus(token) {
@@ -680,5 +700,6 @@ function getTokenStatus(token) {
     return "Limit Reached";
   }
 
+  if (token.startsAt?.toMillis?.() > Date.now()) return "Scheduled";
   return token.status || "Active";
 }

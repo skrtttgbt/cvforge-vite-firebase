@@ -27,9 +27,32 @@ try {
     const batch=writeBatch(alice);batch.set(doc(alice,'tokens',id),t);batch.set(doc(alice,'tokenShares',id),share);await batch.commit();return id;
   };
   const id=await create();
+  const scheduled=await create({mutate:t=>{t.startsAt=Timestamp.fromMillis(Date.now()+300000);t.personnelName='Recruiter';t.companyName='Company';}});
+  await assertFails(getDoc(doc(guest,'tokens',scheduled)));
+  await assertFails(getDoc(doc(guest,'tokenShares',scheduled)));
+  await assertSucceeds(getDoc(doc(alice,'tokens',scheduled)));
+  await assertFails(create({mutate:t=>{t.startsAt=t.expiresAt;}}));
+  await assertFails(create({mutate:t=>{t.personnelName='x'.repeat(201);}}));
+  await assertFails(create({mutate:t=>{t.companyName=123;}}));
+  const notification={ownerId:'alice',tokenId:id,viewNumber:1,personnelName:'Recruiter',companyName:'Company',accessType:'Resume Only',createdAt:serverTimestamp(),read:false};
+  await assertFails(setDoc(doc(guest,'viewNotifications',id+'_1'),notification));
+  const notify=writeBatch(guest);
+  notify.update(doc(guest,'tokens',id),{viewCount:1,updatedAt:serverTimestamp()});
+  notify.set(doc(guest,'viewNotifications',id+'_1'),notification);
+  await assertSucceeds(notify.commit());
+  for(const db of [bob,guest]) {
+    await assertFails(getDoc(doc(db,'viewNotifications',id+'_1')));
+    await assertFails(getDocs(collection(db,'viewNotifications')));
+    await assertFails(updateDoc(doc(db,'viewNotifications',id+'_1'),{read:true}));
+  }
+  await assertSucceeds(getDocs(query(collection(alice,'viewNotifications'),where('ownerId','==','alice'))));
+  await assertSucceeds(updateDoc(doc(alice,'viewNotifications',id+'_1'),{read:true}));
+  await assertFails(updateDoc(doc(alice,'viewNotifications',id+'_1'),{personnelName:'Forged'}));
+  await assertFails(setDoc(doc(guest,'viewNotifications',id+'_1'),notification));
+  await assertSucceeds(getDoc(doc(guest,'tokens',id)));
   const snapshot=await assertSucceeds(getDoc(doc(guest,'tokenShares',id)));
   assert.equal(snapshot.data().sharedResume.resume.contact.email,'');
-  assert.equal((await getDoc(doc(alice,'tokens',id))).data().viewCount,0);
+  assert.equal((await getDoc(doc(alice,'tokens',id))).data().viewCount,1);
   // This read succeeds without increasing the counter: documented Spark limitation.
   await assertSucceeds(getDoc(doc(guest,'tokens',id)));
   for (const name of ['tokens','tokenShares','publicPortfolios']) await assertFails(getDocs(collection(guest,name)));
@@ -43,6 +66,16 @@ try {
   await setDoc(doc(alice,'webPortfolioDrafts','alice'),{userId:'alice',draft,config:{},updatedAt:stamp,visibility:'private'});
   const full=await assertSucceeds(create({hasPortfolio:true}));
   await assertSucceeds(getDoc(doc(guest,'tokenShares',full)));
+  const notifyFull=writeBatch(guest);
+  notifyFull.update(doc(guest,'tokens',full),{viewCount:1,updatedAt:serverTimestamp()});
+  notifyFull.set(doc(guest,'viewNotifications',full+'_1'),{...notification,tokenId:full,accessType:'Full Access Resume & Portfolio',personnelName:'',companyName:''});
+  await assertSucceeds(notifyFull.commit());
+  for (const patch of [{ownerId:'bob'},{personnelName:'x'.repeat(201)},{companyName:123},{viewNumber:100},{createdAt:Timestamp.fromMillis(1)},{extra:'unexpected'}]) {
+    const forged=writeBatch(guest);
+    forged.update(doc(guest,'tokens',full),{viewCount:2,updatedAt:serverTimestamp()});
+    forged.set(doc(guest,'viewNotifications',full+'_2'),{...notification,tokenId:full,viewNumber:2,accessType:'Full Access Resume & Portfolio',...patch});
+    await assertFails(forged.commit());
+  }
   await assertFails(setDoc(doc(alice,'tokens',randomUUID()),{ownerId:'alice'}));
   await assertFails(updateDoc(doc(guest,'tokenShares',id),{'sharedResume.resume.fullName':'Other'}));
   for (const patch of [{viewCount:10},{viewCount:-1},{allowDownload:true},{ownerId:'bob'},{expiresAt:Timestamp.fromMillis(Date.now()+9999999)}]) await assertFails(updateDoc(doc(guest,'tokens',id),patch));

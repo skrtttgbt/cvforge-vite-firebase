@@ -22,4 +22,8 @@ test('token client validation rejects expired/revoked/legacy/exhausted/predictab
   assert.equal(validateTokenState(t,100),true);
   for(const patch of [{schemaVersion:1},{token:'guessable'},{active:false},{status:'Revoked'},{viewCount:1},{maxViews:-1}]) assert.equal(validateTokenState({...t,...patch},100),false);
   assert.equal(validateTokenState(t,200),false);
+  assert.equal(validateTokenState({...t,startsAt:{toMillis:()=>150}},100),false);
+  assert.equal(validateTokenState({...t,startsAt:{toMillis:()=>100}},100),true);
+  assert.equal(validateTokenState({...t,startsAt:{}},100),false);
+  assert.equal(validateTokenState({...t,maxViews:0,viewCount:999},100),true);
 });

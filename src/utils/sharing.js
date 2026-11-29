@@ -24,6 +24,7 @@ export function sharedLinks(sources, config = {}) {
 export function validateTokenState(token, now = Date.now()) {
   const expiry = token?.expiresAt?.toMillis?.();
   return token?.schemaVersion === 2 && isSecureId(token.token) && token.sharedResourceId === token.token && token.active === true && token.status === 'Active'
+    && (!token.startsAt || (Number.isFinite(token.startsAt?.toMillis?.()) && token.startsAt.toMillis() <= now))
     && Number.isFinite(expiry) && expiry > now && Number.isInteger(token.viewCount) && token.viewCount >= 0
     && Number.isInteger(token.maxViews) && token.maxViews >= 0 && (token.maxViews === 0 || token.viewCount < token.maxViews);
 }

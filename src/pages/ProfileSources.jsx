@@ -26,46 +26,46 @@ const defaultSources = [
     mark: "in",
   },
   {
-    name: "GitHub",
-    status: "Disconnected",
-    url: "",
-    mark: "GH",
-  },
-  {
-    name: "Portfolio",
-    status: "Disconnected",
-    url: "",
-    mark: "P",
-  },
-  {
-    name: "Resume / CV",
-    status: "Disconnected",
-    url: "",
-    mark: "CV",
-  },
-  {
-    name: "Facebook",
-    status: "Disconnected",
-    url: "",
-    mark: "FB",
-  },
-  {
     name: "Indeed",
     status: "Disconnected",
     url: "",
     mark: "IN",
   },
   {
-    name: "JobStreet",
+    name: "GitHub",
     status: "Disconnected",
     url: "",
-    mark: "JS",
+    mark: "GH",
   },
   {
-    name: "Personal Website",
+    name: "GitLab",
     status: "Disconnected",
     url: "",
-    mark: "WEB",
+    mark: "GL",
+  },
+  {
+    name: "Coursera",
+    status: "Disconnected",
+    url: "",
+    mark: "CO",
+  },
+  {
+    name: "Udemy",
+    status: "Disconnected",
+    url: "",
+    mark: "UD",
+  },
+  {
+    name: "HireVue",
+    status: "Disconnected",
+    url: "",
+    mark: "HV",
+  },
+  {
+    name: "Glassdoor",
+    status: "Disconnected",
+    url: "",
+    mark: "GD",
   },
 ];
 
@@ -76,6 +76,7 @@ export default function ProfileSources() {
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState("");
   const [processingSource, setProcessingSource] = useState(null);
+  const [newSource, setNewSource] = useState("");
   const [sources, setSources] = useState(defaultSources);
 
   const profileLinks = useMemo(() => {
@@ -241,9 +242,19 @@ export default function ProfileSources() {
       title="Profile Source Input"
       subtitle="Add and manage your external professional sources"
     >
+      <Card title="Add a profile source" className="mb-4">
+        <FormField label="Source name" maxLength={100} value={newSource} onChange={e => setNewSource(e.target.value)} placeholder="Portfolio, personal website, or another platform" />
+        <Button className="mt-3" disabled={!newSource.trim() || sources.length >= 100} onClick={() => {
+          const name = newSource.trim();
+          if (sources.some(source => source.name.toLowerCase() === name.toLowerCase())) return;
+          setSources(previous => [...previous, {name, url:"", status:"Disconnected", mark:name.slice(0,2).toUpperCase()}]);
+          setNewSource("");
+        }}>Add Source</Button>
+      </Card>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {sources.map((source, index) => (
           <Card key={source.name}>
+            <button type="button" className="mb-3 text-sm text-red-600" onClick={() => setSources(previous => previous.filter((_, i) => i !== index))}>Remove source</button>
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="grid h-9 w-9 place-items-center rounded-lg bg-blue-100 font-extrabold text-forge">
@@ -348,10 +359,8 @@ function normalizeSourcesForSave(sources) {
 function normalizeSavedSources(savedSources) {
   if (!Array.isArray(savedSources)) return defaultSources;
 
-  return defaultSources.map((defaultSource) => {
-    const savedSource = savedSources.find(
-      (source) => source.name === defaultSource.name
-    );
+  return savedSources.slice(0,100).filter(source => typeof source?.name === "string" && source.name.trim()).map((savedSource) => {
+    const defaultSource = defaultSources.find(source => source.name === savedSource.name) || { name: savedSource.name, mark: savedSource.name.slice(0,2).toUpperCase() };
 
     if (!savedSource) return defaultSource;
 

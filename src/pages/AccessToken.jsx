@@ -11,6 +11,8 @@ export default function AccessToken() {
   const { tokenValue } = useParams();
 
   const [tokenInput, setTokenInput] = useState(tokenValue || "");
+  const [personnelName, setPersonnelName] = useState("");
+  const [companyName, setCompanyName] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -30,10 +32,10 @@ export default function AccessToken() {
       setError("");
 
       try {
-        const token = await findToken(cleanToken);
+        const token = await findToken(cleanToken, {personnelName, companyName});
 
         if (!token) {
-          setError("Invalid or non-existent token.");
+          setError("Invalid, not yet active, expired, revoked, or exhausted token.");
           return;
         }
 
@@ -45,7 +47,7 @@ export default function AccessToken() {
         setLoading(false);
       }
     },
-    [navigate]
+    [navigate, personnelName, companyName]
   );
 
   useEffect(() => {
@@ -53,7 +55,7 @@ export default function AccessToken() {
 
     autoAccessRan.current = true;
     setTokenInput(tokenValue);
-    verifyAndAccessToken(tokenValue);
+
   }, [tokenValue, verifyAndAccessToken]);
 
   const handleAccess = async () => {
@@ -103,6 +105,11 @@ export default function AccessToken() {
                 />
               </div>
 
+              <div className="mt-4 grid gap-3">
+                <FormField label="Personnel name (optional)" value={personnelName} maxLength={200} onChange={e => setPersonnelName(e.target.value)} />
+                <FormField label="Company name (optional)" value={companyName} maxLength={200} onChange={e => setCompanyName(e.target.value)} />
+                <p className="text-xs text-slate-500">These self-reported details are shared with the candidate in a view notification. You can leave them blank.</p>
+              </div>
               {error && (
                 <p className="mt-2 text-center text-sm text-red-600">
                   {error}

@@ -11,6 +11,11 @@ test("platform sources accept their own domains and subdomains", () => {
     ["Facebook", "https://www.facebook.com/applicant"],
     ["LinkedIn", "https://ph.linkedin.com/in/applicant"],
     ["GitHub", "https://github.com/applicant"],
+    ["GitLab", "https://gitlab.com/applicant"],
+    ["Coursera", "https://www.coursera.org/user/applicant"],
+    ["Udemy", "https://www.udemy.com/user/applicant"],
+    ["HireVue", "https://example.hirevue.com/interviews/example"],
+    ["Glassdoor", "https://www.glassdoor.com/member/profile"],
     ["Indeed", "https://ph.indeed.com/profile/applicant"],
     ["JobStreet", "https://www.jobstreet.com.ph/profile/applicant"],
   ];
@@ -21,6 +26,10 @@ test("platform sources accept their own domains and subdomains", () => {
 });
 
 test("platform sources reject lookalike and unrelated domains", () => {
+  for (const [name,domain] of [['GitLab','gitlab.com'],['Coursera','coursera.org'],['Udemy','udemy.com'],['HireVue','hirevue.com'],['Glassdoor','glassdoor.com']]) {
+    assert.equal(validateSourceUrl(name,`https://${domain}.example.com/profile`).valid,false);
+    assert.equal(validateSourceUrl(name,'https://example.com/profile').valid,false);
+  }
   for (const url of [
     "https://example.com/applicant",
     "https://facebook.com.example.com/applicant",

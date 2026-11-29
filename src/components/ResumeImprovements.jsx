@@ -361,6 +361,13 @@ export default function ResumeImprovements({
           </p>
         )}
         <div className="mt-5 flex flex-wrap gap-3 border-t pt-4">
+          <Button type="button" variant="outline" disabled={busy || saved} onClick={async () => {
+            setBusy(true);
+            setError("");
+            try { await onGenerate([]); }
+            catch (error) { setError(error.message || "Unable to generate resume."); }
+            finally { setBusy(false); }
+          }}>Refuse improvements and generate resume</Button>
           {["question", "done"].includes(stage) && items.length > 0 && (
             <Button
               type="button"

@@ -46,10 +46,13 @@ service cloud.firestore {
    return links is list && links.size() <= 100 && links == (source.config.get('showLinks',false) == true && selected(source.config,'Contact Links') ? source.get('approvedSharedSources',[]) : []);
   }
   function validTokenRecord(t,id) {
-   return t.keys().hasOnly(['schemaVersion','token','tokenValue','ownerId','sharedResourceId','active','status','expiresAt','createdAt','updatedAt','viewCount','maxViews','allowDownload','accessType','hasResume','hasPortfolio','resumeUpdatedAt','portfolioUpdatedAt'])
+   return t.keys().hasOnly(['startsAt','personnelName','companyName','schemaVersion','token','tokenValue','ownerId','sharedResourceId','active','status','expiresAt','createdAt','updatedAt','viewCount','maxViews','allowDownload','accessType','hasResume','hasPortfolio','resumeUpdatedAt','portfolioUpdatedAt'])
     && t.schemaVersion == 2 && uuid(id) && t.token == id && t.tokenValue == id && t.sharedResourceId == id
     && t.ownerId is string && t.ownerId.size() > 0 && t.ownerId.size() <= 128
     && t.active is bool && t.status in ['Active','Revoked']
+    && t.get('personnelName','') is string && t.get('personnelName','').size() <= 200
+    && t.get('companyName','') is string && t.get('companyName','').size() <= 200
+    && (!('startsAt' in t) || (t.startsAt is timestamp && t.startsAt < t.expiresAt))
     && t.expiresAt is timestamp && t.createdAt is timestamp && t.updatedAt is timestamp
     && t.viewCount is int && t.viewCount >= 0 && t.maxViews is int && t.maxViews >= 0 && t.maxViews <= 100000
     && t.allowDownload is bool && t.hasResume is bool && t.hasPortfolio is bool && (t.hasResume || t.hasPortfolio)
@@ -62,7 +65,7 @@ service cloud.firestore {
    return s.draft.status == 'approved' && s.updatedAt == stamp;
   }
   function tokenUsable(t,id) {
-   return validTokenRecord(t,id) && t.active == true && t.status == 'Active' && t.expiresAt > request.time
+   return validTokenRecord(t,id) && t.active == true && t.status == 'Active' && t.expiresAt > request.time && (!('startsAt' in t) || t.startsAt <= request.time)
     && (t.maxViews == 0 || t.viewCount < t.maxViews)
     && (!t.hasResume || sourceApproved('resumeDrafts',t.ownerId,t.resumeUpdatedAt))
     && (!t.hasPortfolio || sourceApproved('webPortfolioDrafts',t.ownerId,t.portfolioUpdatedAt));
@@ -118,6 +121,25 @@ service cloud.firestore {
    allow create: if owner(request.resource.data.ownerId) && request.resource.data.updatedAt == request.time && validPublicSnapshot(request.resource.data,id);
    allow update: if owner(resource.data.ownerId) && request.resource.data.ownerId == resource.data.ownerId && request.resource.data.updatedAt == request.time && validPublicSnapshot(request.resource.data,id);
    allow delete: if owner(resource.data.ownerId);
+  }
+  // Each immutable notification is tied to one atomic token redemption.
+  match /viewNotifications/{id} {
+   allow read: if owner(resource.data.ownerId);
+   allow create: if validViewNotification(id);
+   allow update: if owner(resource.data.ownerId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) && request.resource.data.read == true;
+   allow delete: if owner(resource.data.ownerId);
+  }
+  function validViewNotification(id) {
+   let d=request.resource.data;
+   let t=get(/databases/$(database)/documents/tokens/$(d.tokenId)).data;
+   let after=getAfter(/databases/$(database)/documents/tokens/$(d.tokenId)).data;
+   return d.keys().hasOnly(['ownerId','tokenId','viewNumber','personnelName','companyName','accessType','createdAt','read'])
+    && uuid(d.tokenId) && tokenUsable(t,d.tokenId) && d.ownerId == t.ownerId
+    && d.viewNumber is int && d.viewNumber == t.viewCount + 1 && after.viewCount == d.viewNumber
+    && id == d.tokenId + '_' + string(d.viewNumber)
+    && d.personnelName is string && d.personnelName.size() <= 200
+    && d.companyName is string && d.companyName.size() <= 200
+    && d.accessType == t.accessType && d.createdAt == request.time && d.read == false;
   }
   match /tokens/{id} {
    allow get: if owner(resource.data.ownerId) || tokenUsable(resource.data,id);

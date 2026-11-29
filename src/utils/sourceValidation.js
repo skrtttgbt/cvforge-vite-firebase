@@ -3,6 +3,11 @@ import { safeUrl } from "./grounding.js";
 const sourceDomains = {
   LinkedIn: ["linkedin.com"],
   GitHub: ["github.com"],
+  GitLab: ["gitlab.com"],
+  Coursera: ["coursera.org"],
+  Udemy: ["udemy.com"],
+  HireVue: ["hirevue.com"],
+  Glassdoor: ["glassdoor.com"],
   Facebook: ["facebook.com"],
   Indeed: ["indeed.com", "indeed.com.ph"],
   JobStreet: ["jobstreet.com", "jobstreet.com.ph"],
