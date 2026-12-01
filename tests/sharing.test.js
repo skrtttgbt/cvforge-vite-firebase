@@ -1,6 +1,44 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filteredDraft, sharedLinks, validateTokenState } from '../src/utils/sharing.js';
+import { filteredDraft, sharedLinks, validateTokenState, tokenViewerRequirements, tokenViewerError } from '../src/utils/sharing.js';
+
+test('token setup requires only the configured viewer fields', () => {
+  for (const [setup, required] of [
+    [{}, {personnelName:false, companyName:false}],
+    [{personnelName:'Recruiter'}, {personnelName:true, companyName:false}],
+    [{companyName:'Company'}, {personnelName:false, companyName:true}],
+    [{personnelName:'Recruiter', companyName:'Company'}, {personnelName:true, companyName:true}],
+    [{personnelName:'  ', companyName:''}, {personnelName:false, companyName:false}],
+  ]) {
+    const requirements = tokenViewerRequirements(setup);
+    assert.deepEqual(requirements, required);
+    assert.equal(Boolean(tokenViewerError(requirements)), required.personnelName || required.companyName);
+    assert.equal(tokenViewerError(requirements, {personnelName:'Recruiter', companyName:'Company'}), '');
+    if (required.personnelName) assert.match(tokenViewerError(requirements, {personnelName:'  ', companyName:'Company'}), /Personnel name is required/);
+    if (required.companyName) assert.match(tokenViewerError(requirements, {personnelName:'Recruiter', companyName:'  '}), /Company name is required/);
+  }
+  assert.equal(tokenViewerError({personnelName:true,companyName:false}, {personnelName:'Recruiter'}), '');
+  assert.equal(tokenViewerError({personnelName:false,companyName:true}, {companyName:'Company'}), '');
+  assert.match(tokenViewerError({personnelName:true}, {personnelName:'x'.repeat(201)}), /200 characters/);
+  assert.match(tokenViewerError({companyName:true}, {companyName:123}), /Company name is required/);
+});
+test('viewer details must match configured personnel and company names', () => {
+  const token = {personnelName:'Jane Doe', companyName:'Example Company'};
+  const required = tokenViewerRequirements(token);
+  assert.equal(tokenViewerError(required, token, token), '');
+  assert.equal(tokenViewerError(required, {personnelName:'  JANE   doe ', companyName:'example  COMPANY '}, token), '');
+  assert.match(tokenViewerError(required, {...token, personnelName:'John Doe'}, token), /Personnel name does not match/);
+  assert.match(tokenViewerError(required, {...token, companyName:'Another Company'}, token), /Company name does not match/);
+  assert.match(tokenViewerError(required, {...token, personnelName:'Jane'}, token), /does not match/);
+  assert.match(tokenViewerError(required, {...token, companyName:'Example'}, token), /does not match/);
+  for (const field of ['personnelName', 'companyName']) {
+    const single = {[field]:token[field]};
+    assert.equal(tokenViewerError(tokenViewerRequirements(single), single, single), '');
+    assert.match(tokenViewerError(tokenViewerRequirements(single), {[field]:'Wrong name'}, single), /does not match/);
+  }
+  assert.equal(tokenViewerError(tokenViewerRequirements({}), {}, {}), '');
+});
+
 test('shared snapshots omit provider data and require approval/contact opt-in',()=>{
   const draft={status:'approved',rawProviderResponse:'private',resume:{fullName:'Alice',professionalSummary:'SQL',contact:{email:'a@example.com',phone:'123',location:'Manila',privateNote:'secret'}}};
   const share=filteredDraft(draft);

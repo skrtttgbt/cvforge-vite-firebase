@@ -1,4 +1,4 @@
-import { filteredDraft, sharedLinks, validateTokenState, isSecureId } from "../utils/sharing";
+import { filteredDraft, sharedLinks, validateTokenState, isSecureId, tokenViewerRequirements, tokenViewerError } from "../utils/sharing";
 import { draftWithProfilePhoto } from '../utils/profilePhoto';
 import { pruneResumeHistory } from '../utils/resumeHistory';
 import {
@@ -375,6 +375,19 @@ export async function deleteToken(tokenId) {
   batch.delete(ref);await batch.commit();return {success:true};
 }
 
+// Inspect field requirements without redeeming a view or exposing recipient values.
+export async function getTokenAccessRequirements(tokenValue) {
+  if (!isSecureId(tokenValue) || !isConfigured) return null;
+  try {
+    const snapshot = await getDoc(doc(db, 'tokens', tokenValue));
+    if (!snapshot.exists() || !validateTokenState(snapshot.data())) return null;
+    return tokenViewerRequirements(snapshot.data());
+  } catch (error) {
+    if (error.code === 'permission-denied' || error.code === 'not-found') return null;
+    throw error;
+  }
+}
+
 export async function findToken(tokenValue, viewer = {}) {
   if (!isSecureId(tokenValue) || !isConfigured) return null;
   try {
@@ -382,6 +395,13 @@ export async function findToken(tokenValue, viewer = {}) {
       const tokenRef=doc(db,'tokens',tokenValue);
       const snap=await transaction.get(tokenRef);if(!snap.exists()) return null;
       const token=snap.data();if(!validateTokenState(token)) return null;
+      const requirements = tokenViewerRequirements(token);
+      const viewerError = tokenViewerError(requirements, viewer, token);
+      if (viewerError) {
+        const error = new Error(viewerError);
+        error.code = 'viewer-details-required';
+        throw error;
+      }
       const shareSnap=await transaction.get(doc(db,'tokenShares',token.sharedResourceId));
       if(!shareSnap.exists()) return null;
       const share=shareSnap.data();
@@ -389,8 +409,8 @@ export async function findToken(tokenValue, viewer = {}) {
       transaction.update(tokenRef,{viewCount:token.viewCount+1,updatedAt:serverTimestamp()});
       transaction.set(doc(db,'viewNotifications',tokenValue+'_'+(token.viewCount+1)), {
         ownerId:token.ownerId, tokenId:tokenValue, viewNumber:token.viewCount+1,
-        personnelName:String(viewer.personnelName || '').trim().slice(0,200),
-        companyName:String(viewer.companyName || '').trim().slice(0,200),
+        personnelName:requirements.personnelName ? viewer.personnelName.trim() : '',
+        companyName:requirements.companyName ? viewer.companyName.trim() : '',
         accessType:token.accessType, createdAt:serverTimestamp(), read:false,
       });
       // Do not return token owner metadata or any private source document.

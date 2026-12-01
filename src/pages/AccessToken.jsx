@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import Logo from "../components/Logo";
 import Card from "../components/Card";
 import Button from "../components/Button";
 import FormField from "../components/FormField";
 import { LockKeyhole, Link2, Eye, ShieldCheck } from "lucide-react";
-import { findToken } from "../services/firestoreService";
+import { findToken, getTokenAccessRequirements } from "../services/firestoreService";
+import { isSecureId, tokenViewerError } from "../utils/sharing";
 
 export default function AccessToken() {
   const { tokenValue } = useParams();
@@ -13,16 +14,41 @@ export default function AccessToken() {
   const [tokenInput, setTokenInput] = useState(tokenValue || "");
   const [personnelName, setPersonnelName] = useState("");
   const [companyName, setCompanyName] = useState("");
+  const [requirements, setRequirements] = useState(null);
+  const [checkingRequirements, setCheckingRequirements] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   const navigate = useNavigate();
-  const autoAccessRan = useRef(false);
+  const cleanToken = tokenInput.trim();
+  const unavailableMessage = "Invalid, not yet active, expired, revoked, or exhausted token.";
 
-  const verifyAndAccessToken = useCallback(
-    async (rawToken) => {
-      const cleanToken = rawToken?.trim();
+  useEffect(() => {
+    setTokenInput(tokenValue || "");
+  }, [tokenValue]);
 
+  useEffect(() => {
+    let active = true;
+    setRequirements(null);
+    setPersonnelName("");
+    setCompanyName("");
+    setError("");
+    setCheckingRequirements(isSecureId(cleanToken));
+    if (!isSecureId(cleanToken)) return;
+    getTokenAccessRequirements(cleanToken).then(result => {
+      if (!active) return;
+      setRequirements(result ? { ...result, token: cleanToken } : null);
+      if (!result) setError(unavailableMessage);
+    }).catch(() => {
+      if (active) setError("Failed to check token requirements. Try again.");
+    }).finally(() => {
+      if (active) setCheckingRequirements(false);
+    });
+    return () => { active = false; };
+  }, [cleanToken]);
+
+  const handleAccess = async () => {
+      if (loading || checkingRequirements) return;
       if (!cleanToken) {
         setError("Please enter a token.");
         return;
@@ -32,34 +58,32 @@ export default function AccessToken() {
       setError("");
 
       try {
+        const required = await getTokenAccessRequirements(cleanToken);
+        if (!required) {
+          setRequirements(null);
+          setError(unavailableMessage);
+          return;
+        }
+        setRequirements({ ...required, token: cleanToken });
+        const detailsError = tokenViewerError(required, {personnelName, companyName});
+        if (detailsError) {
+          setError(detailsError);
+          return;
+        }
         const token = await findToken(cleanToken, {personnelName, companyName});
 
         if (!token) {
-          setError("Invalid, not yet active, expired, revoked, or exhausted token.");
+          setError(unavailableMessage);
           return;
         }
 
         navigate('/employer-dashboard/' + cleanToken, { replace: true, state: { sharedToken: token } });
       } catch (err) {
         console.error("Token access error:", err);
-        setError("Failed to verify token. Try again.");
+        setError(err.code === 'viewer-details-required' ? err.message : "Failed to verify token. Try again.");
       } finally {
         setLoading(false);
       }
-    },
-    [navigate, personnelName, companyName]
-  );
-
-  useEffect(() => {
-    if (!tokenValue || autoAccessRan.current) return;
-
-    autoAccessRan.current = true;
-    setTokenInput(tokenValue);
-
-  }, [tokenValue, verifyAndAccessToken]);
-
-  const handleAccess = async () => {
-    await verifyAndAccessToken(tokenInput);
   };
 
   return (
@@ -101,17 +125,20 @@ export default function AccessToken() {
                   label=""
                   placeholder="Enter access token here..."
                   value={tokenInput}
+                  disabled={loading}
                   onChange={(e) => setTokenInput(e.target.value)}
                 />
               </div>
 
-              <div className="mt-4 grid gap-3">
-                <FormField label="Personnel name (optional)" value={personnelName} maxLength={200} onChange={e => setPersonnelName(e.target.value)} />
-                <FormField label="Company name (optional)" value={companyName} maxLength={200} onChange={e => setCompanyName(e.target.value)} />
-                <p className="text-xs text-slate-500">These self-reported details are shared with the candidate in a view notification. You can leave them blank.</p>
-              </div>
+              {requirements?.token === cleanToken && (requirements.personnelName || requirements.companyName) && (
+                <div className="mt-4 grid gap-3">
+                  {requirements.personnelName && <FormField label="Personnel name (required)" required value={personnelName} disabled={loading} maxLength={200} onChange={e => setPersonnelName(e.target.value)} />}
+                  {requirements.companyName && <FormField label="Company name (required)" required value={companyName} disabled={loading} maxLength={200} onChange={e => setCompanyName(e.target.value)} />}
+                  <p className="text-xs text-slate-500">Enter the personnel and/or company details assigned to this token. They must match before you can access the profile. Capitalization and extra spaces are ignored.</p>
+                </div>
+              )}
               {error && (
-                <p className="mt-2 text-center text-sm text-red-600">
+                <p role="alert" className="mt-2 text-center text-sm text-red-600">
                   {error}
                 </p>
               )}
@@ -119,9 +146,9 @@ export default function AccessToken() {
               <Button
                 className="mt-4 w-full"
                 onClick={handleAccess}
-                disabled={loading}
+                disabled={loading || checkingRequirements}
               >
-                {loading ? "Verifying..." : "Access Profile"}
+                {checkingRequirements ? "Checking token..." : loading ? "Verifying..." : "Access Profile"}
               </Button>
 
               <div className="my-8 flex items-center gap-4 text-sm text-slate-400">

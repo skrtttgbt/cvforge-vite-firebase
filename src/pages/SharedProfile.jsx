@@ -98,8 +98,10 @@ export default function SharedProfile() {
           if (!data) setError("Invalid, expired, revoked, or exhausted token.");
           else setToken(data);
         }
-      } catch {
-        if (active)
+      } catch (error) {
+        if (active && error.code === 'viewer-details-required') {
+          navigate('/access-token/' + encodeURIComponent(tokenValue), { replace: true });
+        } else if (active)
           setError("Access denied. This token is no longer available.");
       }
     };

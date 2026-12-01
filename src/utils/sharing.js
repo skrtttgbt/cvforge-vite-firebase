@@ -2,6 +2,27 @@ import { safeUrl, sharedDraft } from './grounding.js';
 import { isConnectedProfileSource } from './sourceValidation.js';
 
 export const isSecureId = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+export function tokenViewerRequirements(token) {
+  return {
+    personnelName: Boolean(token?.personnelName?.trim()),
+    companyName: Boolean(token?.companyName?.trim()),
+  };
+}
+
+const normalizeViewerName = value => value.trim().replace(/\s+/g, ' ').toLowerCase();
+
+export function tokenViewerError(requirements, viewer = {}, expectedToken) {
+  for (const [field, label] of [['personnelName', 'Personnel name'], ['companyName', 'Company name']]) {
+    if (!requirements[field]) continue;
+    const value = typeof viewer[field] === 'string' ? viewer[field].trim() : '';
+    if (!value) return `${label} is required to access this token.`;
+    if (value.length > 200) return `${label} must be 200 characters or fewer.`;
+    if (expectedToken && normalizeViewerName(value) !== normalizeViewerName(expectedToken[field] || '')) {
+      return `${label} does not match this token. Check your entry and try again.`;
+    }
+  }
+  return '';
+}
 export const resumeFields = ['fullName','targetRole','professionalSummary','technicalSkills','workExperience','projects','certifications','education','imgUrl','contact'];
 export function filteredDraft(draft, config = {}) {
   if (draft?.status !== 'approved' || !draft.resume || typeof draft.resume !== 'object') throw new Error('Approve this output before sharing.');

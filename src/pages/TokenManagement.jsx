@@ -28,7 +28,7 @@ import {
 
 const defaultForm = {
   accessType: "Full Access Resume & Portfolio",
-  expiration: "7 Days",
+  expiration: "3 Days",
   accessLimit: "Unlimited Views",
   allowDownload: false,
   personnelName: "", companyName: "", startsAt: "", endsAt: "",
@@ -46,7 +46,10 @@ export default function TokenManagement() {
   const [userId, setUserId] = useState(null);
   const [profile, setProfile] = useState(null);
   const [tokens, setTokens] = useState([]);
-  const [form, setForm] = useState(defaultForm);
+  const [form, setForm] = useState(() => ({
+    ...defaultForm,
+    endsAt: formatLocalDateTime(getExpirationDate(defaultForm.expiration)),
+  }));
   const [generatedToken, setGeneratedToken] = useState(null);
   const [outputStatus, setOutputStatus] = useState({resume:'Not generated',portfolio:'Not generated'});
 
@@ -103,6 +106,7 @@ export default function TokenManagement() {
     setForm((prev) => ({
       ...prev,
       [name]: type === "checkbox" ? checked : value,
+      ...(name === "expiration" ? { endsAt: formatLocalDateTime(getExpirationDate(value)) } : {}),
     }));
   };
 
@@ -142,6 +146,17 @@ export default function TokenManagement() {
       return;
     }
 
+    const startsAt = form.startsAt ? new Date(form.startsAt) : new Date();
+    const expiresAt = new Date(form.endsAt);
+    if (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
+      Swal.fire("Invalid valid-to date", "Choose a valid-to date and time in the future.", "warning");
+      return;
+    }
+    if (!Number.isFinite(startsAt.getTime()) || expiresAt <= startsAt) {
+      Swal.fire("Invalid date range", "Valid to must be later than valid from.", "warning");
+      return;
+    }
+
     setGenerating(true);
 
     Swal.fire({
@@ -153,9 +168,6 @@ export default function TokenManagement() {
     });
 
     try {
-      const startsAt = form.startsAt ? new Date(form.startsAt) : new Date();
-      const expiresAt = form.endsAt ? new Date(form.endsAt) : getExpirationDate(form.expiration);
-
       const tokenData = {
         startsAt, personnelName: form.personnelName, companyName: form.companyName,
         accessType: form.accessType,
@@ -386,7 +398,7 @@ Thank you.`
             <FormField label="Personnel name (optional)" name="personnelName" value={form.personnelName} maxLength={200} onChange={handleChange} />
             <FormField label="Company name (optional)" name="companyName" value={form.companyName} maxLength={200} onChange={handleChange} />
             <FormField label="Valid from" type="datetime-local" name="startsAt" value={form.startsAt} onChange={handleChange} />
-            <FormField label="Valid to (overrides expiration preset)" type="datetime-local" name="endsAt" value={form.endsAt} onChange={handleChange} />
+            <FormField label="Valid to (overrides expiration preset)" type="datetime-local" name="endsAt" value={form.endsAt} min={getMinimumEndDate(form.startsAt)} required onFocus={event => { event.target.min = getMinimumEndDate(form.startsAt); }} onChange={handleChange} />
             <FormField label="Candidate" as="select" value={candidateLabel}>
               <option value={candidateLabel}>{candidateLabel}</option>
             </FormField>
@@ -412,6 +424,7 @@ Thank you.`
               value={form.expiration}
               onChange={handleChange}
             >
+              <option value="3 Days">3 Days</option>
               <option value="7 Days">7 Days</option>
               <option value="30 Days">30 Days</option>
               <option value="60 Days">60 Days</option>
@@ -649,10 +662,23 @@ Thank you.`
   );
 }
 
+function formatLocalDateTime(date) {
+  const pad = value => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function getMinimumEndDate(startsAt) {
+  const start = new Date(startsAt).getTime();
+  const earliest = Math.max(Date.now(), Number.isFinite(start) ? start : 0);
+  return formatLocalDateTime(new Date((Math.floor(earliest / 60000) + 1) * 60000));
+}
+
 function getExpirationDate(expiration) {
   const date = new Date();
 
-  if (expiration === "7 Days") {
+  if (expiration === "3 Days") {
+    date.setDate(date.getDate() + 3);
+  } else if (expiration === "7 Days") {
     date.setDate(date.getDate() + 7);
   } else if (expiration === "30 Days") {
     date.setDate(date.getDate() + 30);
